@@ -60,6 +60,25 @@ def stratified_split(labels, val_per_class, seed):
     return torch.cat(train), torch.cat(val)
 
 
+def load_splits(path, train_size, test_size):
+    splits = torch.load(path, map_location='cpu', weights_only=True)
+    if not isinstance(splits, dict) or set(splits) != {'train', 'val', 'test'}:
+        raise ValueError('Split file must contain train, val and test indices')
+    for name, size in [('train', train_size), ('val', train_size), ('test', test_size)]:
+        indices = splits[name]
+        if (not isinstance(indices, torch.Tensor) or indices.dtype != torch.int64
+                or indices.ndim != 1 or len(indices) == 0):
+            raise ValueError(f'{name} indices must be a nonempty int64 vector')
+        if indices.min() < 0 or indices.max() >= size or len(indices.unique()) != len(indices):
+            raise ValueError(f'{name} indices are duplicated or out of range')
+    combined = torch.cat([splits['train'], splits['val']]).sort().values
+    if not torch.equal(combined, torch.arange(train_size)):
+        raise ValueError('Train/validation must form a complete, disjoint partition')
+    if not torch.equal(splits['test'].sort().values, torch.arange(test_size)):
+        raise ValueError('Test indices must contain the complete official test set')
+    return splits
+
+
 def metrics(prediction, target):
     mse = (prediction - target).square().flatten(1).mean(1)
     # Clamp only for PSNR: exact reconstructions are reported as 120 dB, not infinity.
@@ -83,7 +102,7 @@ def save_json(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=True, allow_nan=False) + '\n', encoding='utf-8')
 
 
-def load_data(root, seed, smoke):
+def load_data(root, seed, smoke, split_path=None):
     # The official torchvision mirror uses HTTP; use the same files over HTTPS.
     KMNIST.mirrors = ['https://codh.rois.ac.jp/kmnist/dataset/kmnist/']
     training = KMNIST(root, train=True, download=True)
@@ -96,12 +115,19 @@ def load_data(root, seed, smoke):
         raise ValueError('Unexpected KMNIST training class counts')
     if testing.targets.bincount(minlength=10).tolist() != [1000] * 10:
         raise ValueError('Unexpected KMNIST test class counts')
-    train_indices, val_indices = stratified_split(training.targets, 1000, seed)
-    test_indices = torch.arange(len(testing))
+    if split_path is None:
+        train_indices, val_indices = stratified_split(training.targets, 1000, seed)
+        test_indices = torch.arange(len(testing))
+    else:
+        splits = load_splits(split_path, len(training), len(testing))
+        train_indices, val_indices, test_indices = [splits[k] for k in ('train', 'val', 'test')]
+        if (len(train_indices) != 50000 or len(val_indices) != 10000
+                or training.targets[val_indices].bincount(minlength=10).tolist() != [1000] * 10):
+            raise ValueError('Expected a stratified 50000/10000 training/validation split')
     if smoke:
         train_indices = torch.cat([train_indices[training.targets[train_indices] == c][:100] for c in range(10)])
         val_indices = torch.cat([val_indices[training.targets[val_indices] == c][:20] for c in range(10)])
-        test_indices = torch.cat([test_indices[testing.targets == c][:20] for c in range(10)])
+        test_indices = torch.cat([test_indices[testing.targets[test_indices] == c][:20] for c in range(10)])
     clean = [
         training.data[train_indices].unsqueeze(1).float() / 255,
         training.data[val_indices].unsqueeze(1).float() / 255,
@@ -198,6 +224,7 @@ def main():
     parser.add_argument('--epochs', type=int, default=10)
     parser.add_argument('--batch-size', type=int, default=128)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--splits', type=Path, help='Load the exact saved full-dataset split indices')
     parser.add_argument('--sigma', type=float, default=0.2)
     parser.add_argument('--smoke', action='store_true', help='Small pipeline check, not paper results')
     args = parser.parse_args()
@@ -214,7 +241,7 @@ def main():
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
     print(f'PyTorch={torch.__version__} device={device} smoke={args.smoke}', flush=True)
-    clean, labels, splits = load_data(args.data, args.seed, args.smoke)
+    clean, labels, splits = load_data(args.data, args.seed, args.smoke, args.splits)
     # Fixed CPU noise is shared by both models and preserved across CPU/GPU runs.
     val_noisy = add_noise(clean[1], args.sigma, torch.Generator().manual_seed(args.seed + 1)).to(device)
     test_noisy = add_noise(clean[2], args.sigma, torch.Generator().manual_seed(args.seed + 2)).to(device)
@@ -230,6 +257,7 @@ def main():
         'train_size': len(train), 'val_size': len(val_clean), 'test_size': len(test_clean),
         'learning_rate': 1e-3, 'latent_dimensions': 64, 'early_stopping_patience': 2,
         'psnr_mse_floor': 1e-12,
+        'splits_sha256': hashlib.sha256(args.splits.read_bytes()).hexdigest() if args.splits else None,
         'script_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         'dataset': 'KMNIST', 'dataset_source': KMNIST.mirrors[0],
         'raw_md5': {name: hashlib.md5((args.data / 'KMNIST' / 'raw' / name).read_bytes()).hexdigest()

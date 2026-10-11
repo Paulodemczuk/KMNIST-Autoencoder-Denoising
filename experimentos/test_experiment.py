@@ -1,4 +1,6 @@
 import math
+from pathlib import Path
+import tempfile
 import unittest
 
 import torch
@@ -7,6 +9,38 @@ import experiment as exp
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_saved_splits_preserve_order_without_random_generation(self):
+        saved = {'train': torch.tensor([3, 0, 2, 5]),
+                 'val': torch.tensor([4, 1]), 'test': torch.tensor([2, 0, 1])}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'indices.pt'
+            torch.save(saved, path)
+            torch.manual_seed(999)
+            actual = exp.load_splits(path, 6, 3)
+            for key in saved:
+                self.assertTrue(torch.equal(actual[key], saved[key]))
+
+    def test_saved_splits_reject_overlap_incomplete_or_invalid_indices(self):
+        valid = {'train': torch.tensor([0, 2, 3, 5]),
+                 'val': torch.tensor([1, 4]), 'test': torch.tensor([0, 1, 2])}
+        invalid = [
+            {'val': torch.tensor([0, 4])},
+            {'train': torch.tensor([0, 2, 3])},
+            {'train': torch.tensor([0, 2, 2, 5])},
+            {'test': torch.tensor([-1, 1, 2])},
+            {'test': torch.tensor([0, 1, 3])},
+            {'test': torch.tensor([0.0, 1.0, 2.0])},
+            {'val': torch.tensor([], dtype=torch.long)},
+            {'test': torch.tensor([[0, 1, 2]])},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'indices.pt'
+            for changes in invalid:
+                with self.subTest(changes=changes):
+                    torch.save({**valid, **changes}, path)
+                    with self.assertRaises(ValueError):
+                        exp.load_splits(path, 6, 3)
+
     def test_models_reconstruct_shape_range_and_receive_gradients(self):
         for kind in ('dense', 'conv'):
             with self.subTest(kind=kind):

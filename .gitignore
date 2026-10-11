@@ -3,3 +3,11 @@ __pycache__/
 *.pyc
 data/
 results/**/*.pt
+!results/earlystop_seed42/split_indices.pt
+!results/earlystop_seed42/dense.pt
+!results/earlystop_seed42/conv.pt
+results/smoke*/
+results/verify_*/
+/planejamento/
+/artigo/
+.verification/

@@ -1,0 +1,24 @@
+{
+  "noisy_input": {
+    "mse": 0.022201038759946824,
+    "psnr_db": 16.54912490234375
+  },
+  "dense": {
+    "parameters": 435536,
+    "best_epoch": 10,
+    "epochs_run": 10,
+    "best_val_mse": 0.02738676645755768,
+    "training_seconds": 21.18693440000061,
+    "mse": 0.031112383091449737,
+    "psnr_db": 15.564991616821288
+  },
+  "conv": {
+    "parameters": 211905,
+    "best_epoch": 10,
+    "epochs_run": 10,
+    "best_val_mse": 0.02155297465920448,
+    "training_seconds": 15.53286899998784,
+    "mse": 0.02508244294524193,
+    "psnr_db": 16.555731942749023
+  }
+}
