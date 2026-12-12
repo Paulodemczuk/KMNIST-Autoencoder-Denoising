@@ -132,4 +132,4 @@ O dataset não está incluído no Git. Sua fonte é o [repositório dos autores]
 
 As rodadas originais usaram o código do commit `c31cf24`. A versão atual acrescenta o carregamento de índices; novos resultados registram o hash do script executado.
 
-Dados e figuras derivadas seguem CC BY-SA 4.0, com atribuição a CODH e NIJL, DOI 10.20676/00000341. Essa licença não define a licença do código.
+Dados e figuras derivadas seguem CC BY-SA 4.0, com atribuição a CODH e NIJL, DOI 10.20676/00000341. O código deste repositório está licenciado sob a licença [MIT](../LICENSE).
